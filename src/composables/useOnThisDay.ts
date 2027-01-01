@@ -12,7 +12,7 @@ export interface OnThisDayEntry {
 }
 
 /**
- * Entries from visible paths sharing `dateStr`'s month-day in earlier years,
+ * Entries from visible paths sharing `dateStr`'s month-day in any other year,
  * newest year first. Shared by DayBrowser's year tabs and the entry
  * view's "On this day" list so the two stay in sync.
  */
@@ -32,7 +32,7 @@ export function useOnThisDay(
       for (const entry of entries) {
         if (
           entry.day.slice(5) === monthDay &&
-          Number(entry.day.slice(0, 4)) < year
+          Number(entry.day.slice(0, 4)) !== year
         ) {
           results.push({
             year: Number(entry.day.slice(0, 4)),
