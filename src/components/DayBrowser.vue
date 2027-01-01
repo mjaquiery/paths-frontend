@@ -31,13 +31,16 @@
       </div>
     </div>
 
-    <!-- Year tabs: current year + any earlier year with an entry on this day -->
-    <div v-if="yearTabs.length > 1" class="db-year-tabs">
+    <!-- Year tabs: selected year, this year, and any other year with an entry on this day -->
+    <div v-if="yearTabs.length > 1" ref="yearTabsEl" class="db-year-tabs">
       <button
         v-for="tab in yearTabs"
         :key="tab.year"
         class="db-year-tab"
-        :class="{ 'db-year-tab--active': tab.year === selectedYear }"
+        :class="{
+          'db-year-tab--active': tab.year === selectedYear,
+          'db-year-tab--current': tab.year === currentYear,
+        }"
         @click="jumpToYear(tab.year)"
       >
         <span class="db-year-num">{{ tab.year }}</span>
@@ -134,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { IonSpinner } from '@ionic/vue';
 
 import type { PathResponse, ImageResponse } from '../generated/types';
@@ -191,6 +194,7 @@ function onDateInputChange(event: Event) {
 }
 
 const todayStr = toLocalISODate(new Date());
+const currentYear = Number(todayStr.slice(0, 4));
 
 const selectedDateObj = computed(
   () => new Date(selectedDate.value + 'T00:00:00'),
@@ -270,7 +274,7 @@ const onThisDay = useOnThisDay(
   computed(() => props.pathEntries),
 );
 
-// "On this day" entries — one per earlier year sharing today's month-day — are shown
+// "On this day" entries — from every other year sharing the selected month-day — are shown
 // in the year tabs below and need their content loaded too, even though they're rarely
 // within the recency window.
 watch(
@@ -292,19 +296,34 @@ const yearTabs = computed(() => {
       byYear.set(entry.year, entry.content ? entry.content.slice(0, 20) : ' ');
     }
   }
-  const tabs = Array.from(byYear.entries())
+  byYear.set(selectedYear.value, ' ');
+  // This year always gets a tab, even with no entry, so there's a way back to it.
+  if (!byYear.has(currentYear)) byYear.set(currentYear, ' ');
+  if (selectedDate.value.slice(5) === todayStr.slice(5)) {
+    byYear.set(currentYear, 'Today');
+  }
+  return Array.from(byYear.entries())
     .map(([year, preview]) => ({ year, preview }))
     .sort((a, b) => a.year - b.year);
-  tabs.push({
-    year: selectedYear.value,
-    preview: selectedDate.value === todayStr ? 'Today' : ' ',
-  });
-  return tabs
-    .filter(
-      (t, i, arr) => arr.findIndex((o) => o.year === t.year) === i, // de-dup if selected year already had on-this-day
-    )
-    .sort((a, b) => a.year - b.year);
 });
+
+// Keep the selected year's tab visible when there are too many to fit. Scrolls only the
+// tab row (scrollIntoView could also move the page vertically).
+const yearTabsEl = ref<HTMLElement | null>(null);
+watch(
+  () => [selectedYear.value, yearTabs.value.map((t) => t.year).join()],
+  async () => {
+    await nextTick();
+    const row = yearTabsEl.value;
+    const active = row?.querySelector('.db-year-tab--active');
+    if (!row || !active) return;
+    const rowRect = row.getBoundingClientRect();
+    const tabRect = active.getBoundingClientRect();
+    row.scrollLeft +=
+      tabRect.left + tabRect.width / 2 - (rowRect.left + rowRect.width / 2);
+  },
+  { immediate: true },
+);
 
 function jumpToYear(year: number) {
   const d = new Date(selectedDateObj.value);
@@ -428,6 +447,15 @@ defineExpose({ selectedDate });
   padding: 0 0 0.4rem;
   border-bottom: 2px solid transparent;
   min-width: 4.5rem;
+}
+
+/* Pinned to the right edge so it stays reachable while older years scroll under it. */
+.db-year-tab--current {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  padding-left: 0.5rem;
+  background: var(--color-paper);
 }
 
 .db-year-tab--active {
